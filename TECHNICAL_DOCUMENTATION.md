@@ -26,7 +26,8 @@ The Azure Data Factory Pipeline Analyzer is a Python-based tool designed to extr
 - **Pipeline Extraction**: Retrieve all pipelines from specified ADF instances
 - **Hierarchy Analysis**: Build parent→child pipeline relationships and execution flows
 - **Activity Analysis**: Detailed parsing of all activity types and their configurations
-- **Data Flow Mapping**: Source-to-target data lineage and transformation analysis
+- **Monitoring Data**: Pipeline runs, trigger runs, activity runs with status & timing details
+- **Complete ADF Components**: Linked services, triggers, datasets, global parameters
 - **Multi-format Export**: Excel, CSV, and JSON output formats
 - **Flexible Authentication**: Support for Azure CLI, Service Principal, and Managed Identity
 - **Comprehensive Reporting**: Multi-sheet Excel reports with formatted output
@@ -37,7 +38,6 @@ The Azure Data Factory Pipeline Analyzer is a Python-based tool designed to extr
 - **Data Processing**: pandas, networkx
 - **Export**: openpyxl, csv, json
 - **Configuration**: python-dotenv
-- **Visualization**: matplotlib (for future enhancements)
 
 ## Architecture
 
@@ -78,7 +78,7 @@ The Azure Data Factory Pipeline Analyzer is a Python-based tool designed to extr
 ### Component Architecture
 ```
 src/
-├── adf_analyzer.py      # Main orchestrator class
+├── adf_analyzer.py      # Main orchestrator class with monitoring integration
 ├── pipeline_parser.py   # Pipeline JSON parsing logic
 ├── hierarchy_builder.py # Relationship and flow analysis
 └── exporters.py        # Multi-format output generation
@@ -207,7 +207,13 @@ Automatically used when running on Azure resources with Managed Identity enabled
 - `_get_credential()`: Handle multi-method authentication
 - `get_all_pipelines()`: Retrieve pipeline definitions from ADF
 - `get_linked_services()`: Retrieve linked service configurations
-- `analyze_all_pipelines()`: Orchestrate complete analysis
+- `get_triggers()`: Retrieve trigger configurations
+- `get_datasets()`: Retrieve dataset configurations
+- `get_global_parameters()`: Retrieve global parameter settings
+- `get_pipeline_runs()`: Retrieve pipeline execution history
+- `get_trigger_runs()`: Retrieve trigger execution history
+- `get_activity_runs()`: Retrieve activity-level execution details
+- `analyze_all_pipelines()`: Orchestrate complete analysis with monitoring data
 - `export_to_excel()`: Export results to Excel format
 - `export_to_csv()`: Export results to CSV format
 
@@ -270,12 +276,17 @@ def _get_credential(self):
 - Professional report layout
 
 **Sheets Generated:**
-- Summary: High-level statistics
-- Pipeline Overview: Pipeline metadata
-- Pipeline Hierarchy: Relationship mappings
+- Summary: High-level statistics and overview
+- Pipeline Overview: Pipeline metadata and details
+- Pipeline Hierarchy: Parent-child relationship mappings
 - Activities Detail: Comprehensive activity information
-- Data Flow Analysis: Source-to-target mappings
+- Pipeline Runs: Execution history with status and timing
+- Trigger Runs: Trigger execution details
+- Activity Runs: Activity-level execution data
 - Linked Services: Service configurations
+- Triggers: Trigger configurations and schedules
+- Datasets: Dataset definitions and properties
+- Global Parameters: ADF global parameter settings
 
 #### CSVExporter Class
 - Multiple CSV file generation
@@ -357,7 +368,13 @@ Output: Excel/CSV/JSON reports
 - `adf_analysis_YYYYMMDD_HHMMSS_pipeline_overview.csv`
 - `adf_analysis_YYYYMMDD_HHMMSS_hierarchy.csv`
 - `adf_analysis_YYYYMMDD_HHMMSS_activities.csv`
+- `adf_analysis_YYYYMMDD_HHMMSS_pipeline_runs.csv`
+- `adf_analysis_YYYYMMDD_HHMMSS_trigger_runs.csv`
+- `adf_analysis_YYYYMMDD_HHMMSS_activity_runs.csv`
 - `adf_analysis_YYYYMMDD_HHMMSS_linked_services.csv`
+- `adf_analysis_YYYYMMDD_HHMMSS_triggers.csv`
+- `adf_analysis_YYYYMMDD_HHMMSS_datasets.csv`
+- `adf_analysis_YYYYMMDD_HHMMSS_global_parameters.csv`
 
 ### JSON Output
 **File**: `adf_analysis_YYYYMMDD_HHMMSS.json`
@@ -470,6 +487,8 @@ Options:
   --output-dir TEXT         Output directory [default: output]
   --format [excel|csv|json|all]  Output format [default: excel]
   --filename TEXT           Base filename
+  --monitoring-days INT     Number of days of monitoring data [default: 30]
+  --no-monitoring          Skip monitoring data collection
   --verbose                 Enable verbose logging
   --help                    Show help message
 ```
