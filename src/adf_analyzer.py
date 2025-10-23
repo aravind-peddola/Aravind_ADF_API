@@ -225,46 +225,395 @@ class ADFAnalyzer:
             self.logger.error(f"Error fetching linked services: {str(e)}")
             raise
     
-    def analyze_all_pipelines(self) -> Dict[str, Any]:
+    def get_triggers(self) -> List[Dict[str, Any]]:
         """
-        Perform comprehensive analysis of all pipelines
+        Retrieve all triggers from the Data Factory
         
         Returns:
-            Dictionary containing analysis results
+            List of trigger dictionaries with metadata and definitions
         """
-        self.logger.info("Starting comprehensive pipeline analysis...")
+        try:
+            self.logger.info("Fetching triggers...")
+            
+            triggers = []
+            trigger_list = self.adf_client.triggers.list_by_factory(
+                resource_group_name=self.resource_group,
+                factory_name=self.factory_name
+            )
+            
+            for trigger in trigger_list:
+                try:
+                    # Get detailed trigger definition
+                    trigger_detail = self.adf_client.triggers.get(
+                        resource_group_name=self.resource_group,
+                        factory_name=self.factory_name,
+                        trigger_name=trigger.name
+                    )
+                    
+                    trigger_dict = {
+                        'name': trigger.name,
+                        'type': trigger.type,
+                        'etag': trigger.etag,
+                        'properties': trigger_detail.properties.__dict__ if trigger_detail.properties else {},
+                        'definition': trigger_detail.__dict__
+                    }
+                    
+                    triggers.append(trigger_dict)
+                    self.logger.debug(f"Retrieved trigger: {trigger.name}")
+                    
+                except Exception as e:
+                    self.logger.error(f"Error retrieving trigger {trigger.name}: {str(e)}")
+                    continue
+            
+            self.logger.info(f"Successfully retrieved {len(triggers)} triggers")
+            return triggers
+            
+        except Exception as e:
+            self.logger.error(f"Error fetching triggers: {str(e)}")
+            raise
+    
+    def get_datasets(self) -> List[Dict[str, Any]]:
+        """
+        Retrieve all datasets from the Data Factory
+        
+        Returns:
+            List of dataset dictionaries
+        """
+        try:
+            self.logger.info("Fetching datasets...")
+            
+            datasets = []
+            dataset_list = self.adf_client.datasets.list_by_factory(
+                resource_group_name=self.resource_group,
+                factory_name=self.factory_name
+            )
+            
+            for dataset in dataset_list:
+                try:
+                    dataset_detail = self.adf_client.datasets.get(
+                        resource_group_name=self.resource_group,
+                        factory_name=self.factory_name,
+                        dataset_name=dataset.name
+                    )
+                    
+                    datasets.append({
+                        'name': dataset.name,
+                        'type': dataset.type,
+                        'properties': dataset_detail.properties.__dict__ if dataset_detail.properties else {}
+                    })
+                    
+                except Exception as e:
+                    self.logger.error(f"Error retrieving dataset {dataset.name}: {str(e)}")
+                    continue
+            
+            self.logger.info(f"Retrieved {len(datasets)} datasets")
+            return datasets
+            
+        except Exception as e:
+            self.logger.error(f"Error fetching datasets: {str(e)}")
+            raise
+    
+    def get_global_parameters(self) -> Dict[str, Any]:
+        """
+        Retrieve global parameters from the Data Factory
+        
+        Returns:
+            Dictionary of global parameters
+        """
+        try:
+            self.logger.info("Fetching global parameters...")
+            
+            # Get Data Factory details which include global parameters
+            factory_detail = self.adf_client.factories.get(
+                resource_group_name=self.resource_group,
+                factory_name=self.factory_name
+            )
+            
+            global_params = {}
+            if hasattr(factory_detail, 'global_parameters') and factory_detail.global_parameters:
+                global_params = factory_detail.global_parameters
+            
+            self.logger.info(f"Retrieved {len(global_params)} global parameters")
+            return global_params
+            
+        except Exception as e:
+            self.logger.error(f"Error fetching global parameters: {str(e)}")
+            return {}
+    
+    def get_pipeline_runs(self, days_back: int = 7) -> List[Dict[str, Any]]:
+        """
+        Retrieve pipeline run history from the Data Factory
+        
+        Args:
+            days_back: Number of days to look back for runs (default: 7)
+            
+        Returns:
+            List of pipeline run dictionaries with execution details
+        """
+        try:
+            from datetime import datetime, timedelta
+            
+            self.logger.info(f"Fetching pipeline runs for last {days_back} days...")
+            
+            # Calculate time range
+            end_time = datetime.utcnow()
+            start_time = end_time - timedelta(days=days_back)
+            
+            # Query pipeline runs
+            runs = self.adf_client.pipeline_runs.query_by_factory(
+                resource_group_name=self.resource_group,
+                factory_name=self.factory_name,
+                filter_parameters={
+                    'lastUpdatedAfter': start_time.isoformat() + 'Z',
+                    'lastUpdatedBefore': end_time.isoformat() + 'Z'
+                }
+            )
+            
+            pipeline_runs = []
+            for run in runs.value:
+                run_dict = {
+                    'run_id': run.run_id,
+                    'pipeline_name': run.pipeline_name,
+                    'status': run.status,
+                    'run_start': run.run_start.isoformat() if run.run_start else None,
+                    'run_end': run.run_end.isoformat() if run.run_end else None,
+                    'duration_in_ms': run.duration_in_ms,
+                    'parameters': run.parameters if run.parameters else {},
+                    'run_dimension': run.run_dimension if hasattr(run, 'run_dimension') else {},
+                    'invoker': {
+                        'id': run.invoker.id if run.invoker and hasattr(run.invoker, 'id') else None,
+                        'name': run.invoker.name if run.invoker and hasattr(run.invoker, 'name') else None,
+                        'invoker_type': run.invoker.invoker_type if run.invoker and hasattr(run.invoker, 'invoker_type') else None
+                    } if run.invoker else {},
+                    'run_group_id': run.run_group_id if hasattr(run, 'run_group_id') else None,
+                    'is_latest': run.is_latest if hasattr(run, 'is_latest') else False,
+                    'message': run.message if hasattr(run, 'message') else None
+                }
+                
+                # Calculate duration in human readable format
+                if run.run_start and run.run_end:
+                    duration = run.run_end - run.run_start
+                    run_dict['duration_formatted'] = str(duration)
+                elif run.duration_in_ms:
+                    duration_seconds = run.duration_in_ms / 1000
+                    run_dict['duration_formatted'] = f"{duration_seconds:.2f} seconds"
+                
+                pipeline_runs.append(run_dict)
+            
+            self.logger.info(f"Retrieved {len(pipeline_runs)} pipeline runs")
+            return pipeline_runs
+            
+        except Exception as e:
+            self.logger.error(f"Error fetching pipeline runs: {str(e)}")
+            return []
+    
+    def get_trigger_runs(self, days_back: int = 7) -> List[Dict[str, Any]]:
+        """
+        Retrieve trigger run history from the Data Factory
+        
+        Args:
+            days_back: Number of days to look back for runs (default: 7)
+            
+        Returns:
+            List of trigger run dictionaries
+        """
+        try:
+            from datetime import datetime, timedelta
+            
+            self.logger.info(f"Fetching trigger runs for last {days_back} days...")
+            
+            # Calculate time range
+            end_time = datetime.utcnow()
+            start_time = end_time - timedelta(days=days_back)
+            
+            # Query trigger runs
+            runs = self.adf_client.trigger_runs.query_by_factory(
+                resource_group_name=self.resource_group,
+                factory_name=self.factory_name,
+                filter_parameters={
+                    'lastUpdatedAfter': start_time.isoformat() + 'Z',
+                    'lastUpdatedBefore': end_time.isoformat() + 'Z'
+                }
+            )
+            
+            trigger_runs = []
+            for run in runs.value:
+                run_dict = {
+                    'trigger_run_id': run.trigger_run_id,
+                    'trigger_name': run.trigger_name,
+                    'trigger_type': run.trigger_type,
+                    'trigger_run_timestamp': run.trigger_run_timestamp.isoformat() if run.trigger_run_timestamp else None,
+                    'status': run.status,
+                    'message': run.message if hasattr(run, 'message') else None,
+                    'properties': run.properties if hasattr(run, 'properties') else {},
+                    'triggered_pipelines': run.triggered_pipelines if hasattr(run, 'triggered_pipelines') else []
+                }
+                
+                trigger_runs.append(run_dict)
+            
+            self.logger.info(f"Retrieved {len(trigger_runs)} trigger runs")
+            return trigger_runs
+            
+        except Exception as e:
+            self.logger.error(f"Error fetching trigger runs: {str(e)}")
+            return []
+    
+    def get_activity_runs(self, pipeline_run_id: str) -> List[Dict[str, Any]]:
+        """
+        Retrieve activity runs for a specific pipeline run
+        
+        Args:
+            pipeline_run_id: The pipeline run ID to get activity runs for
+            
+        Returns:
+            List of activity run dictionaries
+        """
+        try:
+            from datetime import datetime, timedelta
+            
+            # Calculate time range (last 30 days to be safe)
+            end_time = datetime.utcnow()
+            start_time = end_time - timedelta(days=30)
+            
+            runs = self.adf_client.activity_runs.query_by_pipeline_run(
+                resource_group_name=self.resource_group,
+                factory_name=self.factory_name,
+                run_id=pipeline_run_id,
+                filter_parameters={
+                    'lastUpdatedAfter': start_time.isoformat() + 'Z',
+                    'lastUpdatedBefore': end_time.isoformat() + 'Z'
+                }
+            )
+            
+            activity_runs = []
+            for run in runs.value:
+                run_dict = {
+                    'activity_run_id': run.activity_run_id,
+                    'pipeline_run_id': run.pipeline_run_id,
+                    'activity_name': run.activity_name,
+                    'activity_type': run.activity_type,
+                    'pipeline_name': run.pipeline_name,
+                    'status': run.status,
+                    'activity_run_start': run.activity_run_start.isoformat() if run.activity_run_start else None,
+                    'activity_run_end': run.activity_run_end.isoformat() if run.activity_run_end else None,
+                    'duration_in_ms': run.duration_in_ms,
+                    'input': run.input if hasattr(run, 'input') else {},
+                    'output': run.output if hasattr(run, 'output') else {},
+                    'error': run.error.__dict__ if hasattr(run, 'error') and run.error else {},
+                    'linked_service_name': run.linked_service_name if hasattr(run, 'linked_service_name') else None
+                }
+                
+                # Calculate duration in human readable format
+                if run.activity_run_start and run.activity_run_end:
+                    duration = run.activity_run_end - run.activity_run_start
+                    run_dict['duration_formatted'] = str(duration)
+                elif run.duration_in_ms:
+                    duration_seconds = run.duration_in_ms / 1000
+                    run_dict['duration_formatted'] = f"{duration_seconds:.2f} seconds"
+                
+                activity_runs.append(run_dict)
+            
+            return activity_runs
+            
+        except Exception as e:
+            self.logger.error(f"Error fetching activity runs for pipeline {pipeline_run_id}: {str(e)}")
+            return []
+    
+    def analyze_all_pipelines(self, include_monitoring: bool = True, monitoring_days: int = 7) -> Dict[str, Any]:
+        """
+        Perform comprehensive analysis of all ADF components
+        
+        Args:
+            include_monitoring: Whether to include monitoring data (pipeline/trigger runs)
+            monitoring_days: Number of days of monitoring data to retrieve
+        
+        Returns:
+            Dictionary containing complete analysis results
+        """
+        self.logger.info("Starting comprehensive ADF analysis...")
         
         try:
-            # Get raw data
+            # Get all ADF components
+            self.logger.info("Fetching ADF metadata...")
             pipelines = self.get_all_pipelines()
             linked_services = self.get_linked_services()
+            triggers = self.get_triggers()
+            datasets = self.get_datasets()
+            global_parameters = self.get_global_parameters()
             
             # Parse pipeline activities and relationships
+            self.logger.info("Parsing pipeline definitions...")
             parsed_pipelines = []
             for pipeline in pipelines:
                 parsed = self.pipeline_parser.parse_pipeline(pipeline, linked_services)
                 parsed_pipelines.append(parsed)
             
             # Build hierarchy relationships
+            self.logger.info("Building hierarchy relationships...")
             hierarchy_data = self.hierarchy_builder.build_hierarchy(parsed_pipelines)
             
-            # Compile results
+            # Get monitoring data if requested
+            monitoring_data = {}
+            if include_monitoring:
+                self.logger.info(f"Fetching monitoring data for last {monitoring_days} days...")
+                pipeline_runs = self.get_pipeline_runs(monitoring_days)
+                trigger_runs = self.get_trigger_runs(monitoring_days)
+                
+                # Get activity runs for recent pipeline runs (limit to last 10 for performance)
+                activity_runs_by_pipeline = {}
+                recent_pipeline_runs = pipeline_runs[:10] if pipeline_runs else []
+                
+                for run in recent_pipeline_runs:
+                    run_id = run.get('run_id')
+                    if run_id:
+                        activity_runs = self.get_activity_runs(run_id)
+                        if activity_runs:
+                            activity_runs_by_pipeline[run_id] = activity_runs
+                
+                monitoring_data = {
+                    'pipeline_runs': pipeline_runs,
+                    'trigger_runs': trigger_runs,
+                    'activity_runs_by_pipeline': activity_runs_by_pipeline,
+                    'monitoring_period_days': monitoring_days
+                }
+            
+            # Compile comprehensive results
             results = {
                 'summary': {
                     'total_pipelines': len(pipelines),
                     'total_linked_services': len(linked_services),
-                    'analysis_timestamp': pd.Timestamp.now().isoformat()
+                    'total_triggers': len(triggers),
+                    'total_datasets': len(datasets),
+                    'total_global_parameters': len(global_parameters),
+                    'analysis_timestamp': pd.Timestamp.now().isoformat(),
+                    'monitoring_included': include_monitoring,
+                    'monitoring_days': monitoring_days if include_monitoring else 0
                 },
                 'pipelines': parsed_pipelines,
                 'hierarchy': hierarchy_data,
-                'linked_services': linked_services
+                'linked_services': linked_services,
+                'triggers': triggers,
+                'datasets': datasets,
+                'global_parameters': global_parameters,
+                'monitoring': monitoring_data
             }
             
-            self.logger.info("Pipeline analysis completed successfully")
+            # Add monitoring summary statistics
+            if include_monitoring:
+                results['summary'].update({
+                    'total_pipeline_runs': len(pipeline_runs),
+                    'total_trigger_runs': len(trigger_runs),
+                    'successful_pipeline_runs': len([r for r in pipeline_runs if r.get('status') == 'Succeeded']),
+                    'failed_pipeline_runs': len([r for r in pipeline_runs if r.get('status') == 'Failed']),
+                    'successful_trigger_runs': len([r for r in trigger_runs if r.get('status') == 'Succeeded']),
+                    'failed_trigger_runs': len([r for r in trigger_runs if r.get('status') == 'Failed'])
+                })
+            
+            self.logger.info("Comprehensive ADF analysis completed successfully")
             return results
             
         except Exception as e:
-            self.logger.error(f"Error during pipeline analysis: {str(e)}")
+            self.logger.error(f"Error during ADF analysis: {str(e)}")
             raise
     
     def export_to_excel(self, analysis_results: Dict[str, Any], filename: str = "adf_analysis.xlsx"):

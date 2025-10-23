@@ -50,6 +50,23 @@ def main():
         help='Base filename for output files (default: adf_analysis_TIMESTAMP)'
     )
     parser.add_argument(
+        '--include-monitoring',
+        action='store_true',
+        default=True,
+        help='Include monitoring data (pipeline runs, trigger runs) (default: True)'
+    )
+    parser.add_argument(
+        '--no-monitoring',
+        action='store_true',
+        help='Exclude monitoring data for faster analysis'
+    )
+    parser.add_argument(
+        '--monitoring-days',
+        type=int,
+        default=7,
+        help='Number of days of monitoring data to retrieve (default: 7)'
+    )
+    parser.add_argument(
         '--verbose', '-v',
         action='store_true',
         help='Enable verbose logging'
@@ -78,11 +95,22 @@ def main():
             factory_name=args.factory_name
         )
         
-        print("Starting pipeline analysis...")
-        print("This may take a few minutes depending on the number of pipelines...")
+        # Determine monitoring settings
+        include_monitoring = not args.no_monitoring
+        monitoring_days = args.monitoring_days if include_monitoring else 0
+        
+        print("Starting comprehensive ADF analysis...")
+        if include_monitoring:
+            print(f"Including monitoring data for last {monitoring_days} days...")
+        else:
+            print("Excluding monitoring data...")
+        print("This may take a few minutes depending on the ADF size and monitoring data...")
         
         # Perform analysis
-        results = analyzer.analyze_all_pipelines()
+        results = analyzer.analyze_all_pipelines(
+            include_monitoring=include_monitoring,
+            monitoring_days=monitoring_days
+        )
         
         # Generate output filename if not provided
         if not args.filename:
@@ -117,11 +145,24 @@ def main():
         hierarchy_stats = results.get('hierarchy', {}).get('summary_stats', {})
         
         print(f"\n🎉 Analysis completed successfully!")
-        print(f"📊 Summary:")
+        print(f"📊 ADF Components Summary:")
         print(f"   • Total Pipelines: {summary.get('total_pipelines', 0)}")
         print(f"   • Total Activities: {hierarchy_stats.get('total_activities', 0)}")
         print(f"   • Parent Pipelines: {hierarchy_stats.get('parent_pipelines', 0)}")
         print(f"   • Total Linked Services: {summary.get('total_linked_services', 0)}")
+        print(f"   • Total Triggers: {summary.get('total_triggers', 0)}")
+        print(f"   • Total Datasets: {summary.get('total_datasets', 0)}")
+        print(f"   • Global Parameters: {summary.get('total_global_parameters', 0)}")
+        
+        # Show monitoring summary if included
+        if include_monitoring:
+            print(f"\n📈 Monitoring Summary ({monitoring_days} days):")
+            print(f"   • Pipeline Runs: {summary.get('total_pipeline_runs', 0)}")
+            print(f"   • Successful Pipeline Runs: {summary.get('successful_pipeline_runs', 0)}")
+            print(f"   • Failed Pipeline Runs: {summary.get('failed_pipeline_runs', 0)}")
+            print(f"   • Trigger Runs: {summary.get('total_trigger_runs', 0)}")
+            print(f"   • Successful Trigger Runs: {summary.get('successful_trigger_runs', 0)}")
+            print(f"   • Failed Trigger Runs: {summary.get('failed_trigger_runs', 0)}")
         
         # Show hierarchy paths if any exist
         hierarchy_paths = results.get('hierarchy', {}).get('hierarchy_paths', [])

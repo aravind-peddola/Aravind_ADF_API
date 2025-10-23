@@ -52,6 +52,20 @@ class ExcelExporter:
             # Create linked services sheet
             self._create_linked_services_sheet(wb, analysis_results)
             
+            # Create triggers sheet
+            self._create_triggers_sheet(wb, analysis_results)
+            
+            # Create datasets sheet
+            self._create_datasets_sheet(wb, analysis_results)
+            
+            # Create global parameters sheet
+            self._create_global_parameters_sheet(wb, analysis_results)
+            
+            # Create monitoring sheets if data is available
+            if analysis_results.get('monitoring', {}).get('pipeline_runs'):
+                self._create_pipeline_runs_sheet(wb, analysis_results)
+                self._create_trigger_runs_sheet(wb, analysis_results)
+            
             # Save workbook
             wb.save(filepath)
             self.logger.info(f"Excel export completed: {filepath}")
@@ -310,6 +324,196 @@ class ExcelExporter:
                     pass
             adjusted_width = min(max_length + 2, 50)
             ws.column_dimensions[column].width = adjusted_width
+    
+    def _create_triggers_sheet(self, wb: Workbook, results: Dict[str, Any]):
+        """Create triggers sheet"""
+        ws = wb.create_sheet("Triggers")
+        
+        triggers = results.get('triggers', [])
+        
+        # Headers
+        headers = ['Trigger Name', 'Trigger Type', 'Status', 'Description', 'Schedule/Event', 'Associated Pipelines']
+        
+        for col_idx, header in enumerate(headers, 1):
+            ws.cell(row=1, column=col_idx, value=header)
+        
+        # Write triggers data
+        for row_idx, trigger in enumerate(triggers, 2):
+            properties = trigger.get('properties', {})
+            
+            ws.cell(row=row_idx, column=1, value=trigger.get('name', ''))
+            ws.cell(row=row_idx, column=2, value=trigger.get('type', ''))
+            
+            # Status (runtime state)
+            runtime_state = properties.get('runtimeState', 'Unknown')
+            ws.cell(row=row_idx, column=3, value=runtime_state)
+            
+            # Description
+            description = properties.get('description', '')
+            ws.cell(row=row_idx, column=4, value=description)
+            
+            # Schedule or event info
+            schedule_info = ""
+            if 'recurrence' in properties:
+                recurrence = properties.get('recurrence', {})
+                frequency = recurrence.get('frequency', '')
+                interval = recurrence.get('interval', '')
+                schedule_info = f"{frequency} (every {interval})"
+            elif 'events' in properties:
+                events = properties.get('events', [])
+                schedule_info = f"Event-based ({len(events)} events)"
+            
+            ws.cell(row=row_idx, column=5, value=schedule_info)
+            
+            # Associated pipelines
+            pipelines = properties.get('pipelines', [])
+            pipeline_names = [p.get('pipelineReference', {}).get('referenceName', '') for p in pipelines]
+            ws.cell(row=row_idx, column=6, value=', '.join(pipeline_names))
+        
+        self._format_sheet_headers(ws, [headers])
+    
+    def _create_datasets_sheet(self, wb: Workbook, results: Dict[str, Any]):
+        """Create datasets sheet"""
+        ws = wb.create_sheet("Datasets")
+        
+        datasets = results.get('datasets', [])
+        
+        # Headers
+        headers = ['Dataset Name', 'Dataset Type', 'Linked Service', 'Schema', 'Properties']
+        
+        for col_idx, header in enumerate(headers, 1):
+            ws.cell(row=1, column=col_idx, value=header)
+        
+        # Write datasets data
+        for row_idx, dataset in enumerate(datasets, 2):
+            properties = dataset.get('properties', {})
+            
+            ws.cell(row=row_idx, column=1, value=dataset.get('name', ''))
+            ws.cell(row=row_idx, column=2, value=dataset.get('type', ''))
+            
+            # Linked service
+            linked_service_ref = properties.get('linkedServiceName', {})
+            linked_service_name = linked_service_ref.get('referenceName', '') if linked_service_ref else ''
+            ws.cell(row=row_idx, column=3, value=linked_service_name)
+            
+            # Schema info
+            schema = properties.get('schema', [])
+            schema_info = f"{len(schema)} columns" if schema else "No schema"
+            ws.cell(row=row_idx, column=4, value=schema_info)
+            
+            # Properties summary
+            type_properties = properties.get('typeProperties', {})
+            props_summary = f"Type: {properties.get('type', 'Unknown')}"
+            if 'location' in type_properties:
+                location = type_properties.get('location', {})
+                folder_path = location.get('folderPath', '')
+                file_name = location.get('fileName', '')
+                if folder_path or file_name:
+                    props_summary += f", Path: {folder_path}/{file_name}"
+            
+            ws.cell(row=row_idx, column=5, value=props_summary)
+        
+        self._format_sheet_headers(ws, [headers])
+    
+    def _create_global_parameters_sheet(self, wb: Workbook, results: Dict[str, Any]):
+        """Create global parameters sheet"""
+        ws = wb.create_sheet("Global Parameters")
+        
+        global_params = results.get('global_parameters', {})
+        
+        # Headers
+        headers = ['Parameter Name', 'Type', 'Default Value']
+        
+        for col_idx, header in enumerate(headers, 1):
+            ws.cell(row=1, column=col_idx, value=header)
+        
+        # Write global parameters data
+        row_idx = 2
+        for param_name, param_config in global_params.items():
+            ws.cell(row=row_idx, column=1, value=param_name)
+            
+            if isinstance(param_config, dict):
+                ws.cell(row=row_idx, column=2, value=param_config.get('type', 'Unknown'))
+                ws.cell(row=row_idx, column=3, value=str(param_config.get('value', '')))
+            else:
+                ws.cell(row=row_idx, column=2, value='String')
+                ws.cell(row=row_idx, column=3, value=str(param_config))
+            
+            row_idx += 1
+        
+        self._format_sheet_headers(ws, [headers])
+    
+    def _create_pipeline_runs_sheet(self, wb: Workbook, results: Dict[str, Any]):
+        """Create pipeline runs monitoring sheet"""
+        ws = wb.create_sheet("Pipeline Runs")
+        
+        pipeline_runs = results.get('monitoring', {}).get('pipeline_runs', [])
+        
+        # Headers
+        headers = [
+            'Run ID', 'Pipeline Name', 'Status', 'Start Time', 'End Time', 
+            'Duration', 'Duration (ms)', 'Invoker Type', 'Invoker Name', 
+            'Parameters', 'Message', 'Is Latest'
+        ]
+        
+        for col_idx, header in enumerate(headers, 1):
+            ws.cell(row=1, column=col_idx, value=header)
+        
+        # Write pipeline runs data
+        for row_idx, run in enumerate(pipeline_runs, 2):
+            ws.cell(row=row_idx, column=1, value=run.get('run_id', ''))
+            ws.cell(row=row_idx, column=2, value=run.get('pipeline_name', ''))
+            ws.cell(row=row_idx, column=3, value=run.get('status', ''))
+            ws.cell(row=row_idx, column=4, value=run.get('run_start', ''))
+            ws.cell(row=row_idx, column=5, value=run.get('run_end', ''))
+            ws.cell(row=row_idx, column=6, value=run.get('duration_formatted', ''))
+            ws.cell(row=row_idx, column=7, value=run.get('duration_in_ms', ''))
+            
+            # Invoker information
+            invoker = run.get('invoker', {})
+            ws.cell(row=row_idx, column=8, value=invoker.get('invoker_type', ''))
+            ws.cell(row=row_idx, column=9, value=invoker.get('name', ''))
+            
+            # Parameters
+            parameters = run.get('parameters', {})
+            param_str = ', '.join([f"{k}={v}" for k, v in parameters.items()]) if parameters else ''
+            ws.cell(row=row_idx, column=10, value=param_str)
+            
+            ws.cell(row=row_idx, column=11, value=run.get('message', ''))
+            ws.cell(row=row_idx, column=12, value='Yes' if run.get('is_latest') else 'No')
+        
+        self._format_sheet_headers(ws, [headers])
+    
+    def _create_trigger_runs_sheet(self, wb: Workbook, results: Dict[str, Any]):
+        """Create trigger runs monitoring sheet"""
+        ws = wb.create_sheet("Trigger Runs")
+        
+        trigger_runs = results.get('monitoring', {}).get('trigger_runs', [])
+        
+        # Headers
+        headers = [
+            'Trigger Run ID', 'Trigger Name', 'Trigger Type', 'Status', 
+            'Trigger Time', 'Message', 'Triggered Pipelines'
+        ]
+        
+        for col_idx, header in enumerate(headers, 1):
+            ws.cell(row=1, column=col_idx, value=header)
+        
+        # Write trigger runs data
+        for row_idx, run in enumerate(trigger_runs, 2):
+            ws.cell(row=row_idx, column=1, value=run.get('trigger_run_id', ''))
+            ws.cell(row=row_idx, column=2, value=run.get('trigger_name', ''))
+            ws.cell(row=row_idx, column=3, value=run.get('trigger_type', ''))
+            ws.cell(row=row_idx, column=4, value=run.get('status', ''))
+            ws.cell(row=row_idx, column=5, value=run.get('trigger_run_timestamp', ''))
+            ws.cell(row=row_idx, column=6, value=run.get('message', ''))
+            
+            # Triggered pipelines
+            triggered_pipelines = run.get('triggered_pipelines', [])
+            pipeline_names = [p.get('pipelineName', '') for p in triggered_pipelines] if triggered_pipelines else []
+            ws.cell(row=row_idx, column=7, value=', '.join(pipeline_names))
+        
+        self._format_sheet_headers(ws, [headers])
 
 
 class CSVExporter:
