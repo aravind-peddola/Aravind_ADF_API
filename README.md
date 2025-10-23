@@ -4,13 +4,31 @@ A Python tool for comprehensive analysis of Azure Data Factory pipelines, provid
 
 ## Features
 
-- Extract all ADF pipelines from Azure subscription
-- Analyze pipeline hierarchies and dependencies
-- Detailed activity type analysis
-- Source and target mapping for copy activities
-- Transformation details for data flows
-- Connected linked services identification
-- Export results to Excel and CSV formats
+### **📊 Complete ADF Metadata Analysis**
+- Extract all ADF pipelines with full activity details
+- Analyze all triggers (schedule, event-based, manual)
+- Map all datasets with schema information
+- Extract global parameters and configurations
+- Identify all linked services and connections
+
+### **🔗 Relationship & Hierarchy Analysis** 
+- Build pipeline parent→child hierarchies
+- Map activity dependencies and execution order
+- Analyze data flow from source to target
+- Identify transformation patterns and operations
+
+### **📈 Comprehensive Monitoring Data**
+- Pipeline run history with start/end times and duration
+- Trigger run details with execution status
+- Activity-level execution information
+- Success/failure rates and error analysis
+- Run parameters and invoker information
+
+### **📤 Multi-Format Export**
+- Professional Excel reports (9+ sheets)
+- CSV files for data processing
+- JSON format for programmatic access
+- Formatted tables with auto-sizing and styling
 
 ## Prerequisites
 
@@ -98,19 +116,64 @@ analyzer.export_to_excel(results, 'adf_pipeline_analysis.xlsx')
 ### Command Line Interface
 
 ```bash
+# Basic analysis with monitoring (default: last 7 days)
 python main.py --subscription-id YOUR_SUBSCRIPTION_ID --resource-group YOUR_RG --factory-name YOUR_ADF
+
+# Analysis without monitoring data (faster)
+python main.py --no-monitoring
+
+# Analysis with extended monitoring period
+python main.py --monitoring-days 30
+
+# Export in all formats
+python main.py --format all
+```
+
+### Advanced Usage Options
+
+```bash
+python main.py [OPTIONS]
+
+Options:
+  --subscription-id TEXT        Azure subscription ID
+  --resource-group TEXT         Resource group name  
+  --factory-name TEXT           Data Factory name
+  --output-dir TEXT            Output directory [default: output]
+  --format [excel|csv|json|all] Output format [default: excel]
+  --filename TEXT              Custom filename base
+  --include-monitoring         Include monitoring data [default: True]
+  --no-monitoring             Skip monitoring data for faster analysis
+  --monitoring-days INTEGER    Days of monitoring data [default: 7]
+  --verbose                   Enable detailed logging
 ```
 
 ## Output
 
-The analysis provides:
+The analysis provides comprehensive Excel workbook with the following sheets:
 
-1. **Pipeline Hierarchy**: Parent->Child relationships
-2. **Activity Details**: Type, configuration, dependencies
-3. **Data Sources**: Input datasets and linked services
-4. **Data Targets**: Output datasets and destinations
-5. **Transformations**: Data flow and copy activity transformations
-6. **Linked Services**: All connected services and their types
+### **📋 Core Analysis Sheets**
+1. **Summary**: High-level statistics and metrics
+2. **Pipeline Overview**: Pipeline metadata and configurations  
+3. **Pipeline Hierarchy**: Parent→Child relationships (e.g., `main→child1→child1.1`)
+4. **Activities Detail**: Complete activity analysis with sources, targets, transformations
+5. **Data Flow Analysis**: Source-to-target data lineage mapping
+
+### **🔧 Infrastructure Sheets**
+6. **Linked Services**: All connection configurations and types
+7. **Triggers**: Schedule/event triggers with associated pipelines
+8. **Datasets**: Schema information and linked service mappings
+9. **Global Parameters**: Factory-level parameter configurations
+
+### **📈 Monitoring Sheets** (when enabled)
+10. **Pipeline Runs**: Execution history with start/end times, duration, status, parameters
+11. **Trigger Runs**: Trigger execution details with timestamps and triggered pipelines
+
+### **📊 Analysis Includes:**
+- **Success/Failure Rates**: Complete execution statistics
+- **Duration Analysis**: Runtime performance metrics  
+- **Parameter Tracking**: All run-time parameter values
+- **Error Analysis**: Failure messages and error details
+- **Invoker Information**: Who/what triggered each execution
 
 ## Project Structure
 
